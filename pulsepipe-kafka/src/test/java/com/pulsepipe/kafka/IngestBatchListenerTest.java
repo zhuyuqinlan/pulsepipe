@@ -6,8 +6,6 @@ import com.pulsepipe.common.pipeline.EventBatchHandler;
 import com.pulsepipe.kafka.config.KafkaPipelineProperties;
 import com.pulsepipe.kafka.consumer.IngestBatchListener;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.apache.kafka.clients.consumer.OffsetAndMetadata;
-import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.api.Test;
 import org.springframework.kafka.support.Acknowledgment;
 
@@ -95,10 +93,13 @@ class IngestBatchListenerTest {
         List<ConsumerRecord<String, String>> records = new ArrayList<>();
         records.add(record(sampleEvent()));
         records.add(new ConsumerRecord<>("pulsepipe.events", 0, 1, "bad-key", "not-json"));
+        // 非法 UUID 同样是单条坏记录，不应毒化整批
+        records.add(new ConsumerRecord<>("pulsepipe.events", 0, 2, "bad-event-id",
+                "{\"eventId\":\"not-a-uuid\",\"deviceId\":\"device-001\",\"eventType\":\"telemetry\",\"timestamp\":1,\"payload\":{}}"));
 
         listener.onMessage(records, ack);
 
-        assertEquals(1, listener.stats().malformed());
+        assertEquals(2, listener.stats().malformed());
         assertEquals(1, listener.stats().eventsProcessed());
         assertEquals(1, ack.acks);
     }
@@ -124,7 +125,7 @@ class IngestBatchListenerTest {
         Map<String, Integer> insertCounts = new LinkedHashMap<>();
         EventBatchHandler countingHandler = batch -> {
             for (Event e : batch) {
-                insertCounts.merge(e.eventId(), 1, Integer::sum);
+                insertCounts.compute(e.eventId(), (id, current) -> current == null ? 1 : current + 1);
             }
             return batch.size();
         };

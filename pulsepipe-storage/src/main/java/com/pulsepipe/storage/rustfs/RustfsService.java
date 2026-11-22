@@ -15,8 +15,6 @@ import software.amazon.awssdk.services.s3.model.NoSuchBucketException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -32,12 +30,18 @@ public class RustfsService implements AutoCloseable {
     private static final Logger log = LoggerFactory.getLogger(RustfsService.class);
 
     private final RustfsProperties props;
+    /** 仅在凭据已配置时构建；未配置时为 null，访问需经 {@link #client()}。 */
     private final S3Client s3;
     private final AtomicBoolean bucketPresent = new AtomicBoolean(false);
 
     public RustfsService(RustfsProperties props) {
         this.props = props;
-        this.s3 = S3Client.builder()
+        // 凭据缺失时延迟到使用时才报错，允许应用在未配置存储的情况下启动
+        this.s3 = isConfigured() ? buildClient() : null;
+    }
+
+    private S3Client buildClient() {
+        return S3Client.builder()
                 .endpointOverride(URI.create(props.getEndpoint()))
                 .region(Region.US_EAST_1) // RustFS ignores region but SDK requires one
                 .credentialsProvider(StaticCredentialsProvider.create(
@@ -49,13 +53,22 @@ public class RustfsService implements AutoCloseable {
                 .build();
     }
 
+    /** @return 已配置的 S3Client；未配置时抛出带清晰信息的异常。 */
+    private S3Client client() {
+        if (s3 == null) {
+            throw new IllegalStateException(
+                    "RustFS is not configured: accessKey/secretKey must be set (pulsepipe.rustfs.*)");
+        }
+        return s3;
+    }
+
     /** @return true if the configured bucket exists (cached after first check). */
     public boolean bucketExists(boolean refresh) {
         if (!refresh && bucketPresent.get()) {
             return true;
         }
         try {
-            s3.headBucket(HeadBucketRequest.builder().bucket(props.getBucket()).build());
+            client().headBucket(HeadBucketRequest.builder().bucket(props.getBucket()).build());
             bucketPresent.set(true);
             return true;
         } catch (NoSuchBucketException e) {
@@ -68,7 +81,7 @@ public class RustfsService implements AutoCloseable {
     }
 
     public void upload(String key, byte[] data, String contentType) {
-        s3.putObject(PutObjectRequest.builder()
+        client().putObject(PutObjectRequest.builder()
                         .bucket(props.getBucket())
                         .key(key)
                         .contentType(contentType == null ? "application/octet-stream" : contentType)
@@ -78,7 +91,7 @@ public class RustfsService implements AutoCloseable {
 
     public byte[] download(String key) {
         ResponseBytes<GetObjectResponse> bytes =
-                s3.getObjectAsBytes(GetObjectRequest.builder().bucket(props.getBucket()).key(key).build());
+                client().getObjectAsBytes(GetObjectRequest.builder().bucket(props.getBucket()).key(key).build());
         return bytes.asByteArray();
     }
 
@@ -99,7 +112,8 @@ public class RustfsService implements AutoCloseable {
     }
 
     public boolean isConfigured() {
-        return props.getAccessKey() != null && !props.getAccessKey().isBlank();
+        return props.getAccessKey() != null && !props.getAccessKey().isBlank()
+                && props.getSecretKey() != null && !props.getSecretKey().isBlank();
     }
 
     public String getBucket() {
@@ -112,6 +126,8 @@ public class RustfsService implements AutoCloseable {
 
     @Override
     public void close() {
-        s3.close();
+        if (s3 != null) {
+            s3.close();
+        }
     }
 }

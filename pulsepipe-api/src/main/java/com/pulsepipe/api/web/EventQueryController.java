@@ -52,7 +52,7 @@ public class EventQueryController {
     @PostMapping
     public ResponseEntity<EventIngestResponse> create(@Valid @RequestBody EventIngestRequest req) {
         Event event = new Event(
-                req.eventId() == null || req.eventId().isBlank() ? UUID.randomUUID().toString() : req.eventId(),
+                req.eventId() == null ? UUID.randomUUID().toString() : req.eventId().toString(),
                 req.deviceId(),
                 req.eventType() == null || req.eventType().isBlank() ? Event.EVENT_TYPE_TELEMETRY : req.eventType(),
                 req.timestamp() == null ? System.currentTimeMillis() : req.timestamp(),
@@ -64,7 +64,7 @@ public class EventQueryController {
     @Operation(summary = "按事件 ID 查询", description = "返回该事件 ID 的全部记录（at-least-once 可能产生多条相同记录），不存在返回 404")
     @GetMapping("/{eventId}")
     public ResponseEntity<List<Event>> byId(
-            @Parameter(description = "事件唯一 ID") @PathVariable String eventId) {
+            @Parameter(description = "事件唯一 ID") @PathVariable UUID eventId) {
         List<Event> events = repository.findByEventId(eventId);
         if (events.isEmpty()) {
             return ResponseEntity.notFound().build();

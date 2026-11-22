@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * POST /api/events 注入事件请求 DTO。
@@ -13,7 +14,7 @@ import java.util.Map;
 public record EventIngestRequest(
 
         @Schema(description = "事件唯一 ID（UUID）；缺省时自动生成", example = "3f2c1a9e-8b7d-4c2e-a1f0-9e8d7c6b5a43")
-        String eventId,
+        UUID eventId,
 
         @Schema(description = "设备 ID，必填", example = "device-001")
         @NotBlank(message = "deviceId 不能为空")

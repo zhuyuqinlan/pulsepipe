@@ -40,9 +40,9 @@ RustFS (S3 兼容) ◄── AWS SDK v2 上传/下载归档文件
 | 命令 | 作用 |
 |------|------|
 | `make build` | 构建全部模块（跳过测试） |
+| `make compile` | 快速编译验证（只编译不打包） |
 | `make test` | 运行全部测试 |
 | `make run` | 开发模式启动主应用（先 install 依赖模块再 `spring-boot:run`，自动加载 `.env`；可 `ARGS="--server.port=8080"` 传参） |
-| `make run` | 运行已构建的 api jar（自动加载 `.env`） |
 | `make infra` | 启动基础设施（首次自动从 `.env.example` 生成 `.env`） |
 | `make infra-down` | 停止基础设施（保留数据卷） |
 | `make simulate N=100 D=10 I=30` | 运行设备模拟器（台数/速率/时长） |
@@ -98,7 +98,7 @@ make simulate N=100 D=10 I=30
 **健康与链路状态**：
 
 ```bash
-curl http://localhost:8080/api/health
+curl http://localhost:9134/api/health
 ```
 
 **Kafka 消息验证**：
@@ -123,9 +123,9 @@ docker compose --env-file .env -f deploy/docker-compose.dev.yml exec timescaledb
 
 ```bash
 # 按设备 + 时间窗查询（epoch 毫秒）
-curl "http://localhost:8080/api/events?deviceId=sim-00001&startTime=1793600000000&endTime=1993600000000"
+curl "http://localhost:9134/api/events?deviceId=sim-00001&startTime=1793600000000&endTime=1993600000000"
 # 按 eventId 查询
-curl http://localhost:8080/api/events/{eventId}
+curl http://localhost:9134/api/events/{eventId}
 ```
 
 ### 5. RustFS 文件测试
@@ -146,6 +146,7 @@ PULSEPIPE_INTEGRATION=true RUSTFS_ENDPOINT=http://localhost:9000 \
 | GET | `/api/health` | 各链路阶段状态与计数（MQTT/Kafka/DB/RustFS） |
 | GET | `/api/events/{eventId}` | 按 eventId 查询 |
 | GET | `/api/events?deviceId=&startTime=&endTime=&limit=` | 按设备 + 时间窗查询 |
+| POST | `/api/events` | 管理侧注入事件（走 Kafka 管道，202 受理） |
 
 HTTP 仅用于管理与查询，不作为事件接入协议。
 
@@ -153,8 +154,8 @@ HTTP 仅用于管理与查询，不作为事件接入协议。
 
 应用启动后可访问：
 
-- knife4j-next UI：<http://localhost:8080/doc.html>
-- OpenAPI JSON：<http://localhost:8080/v3/api-docs>
+- knife4j-next UI：<http://localhost:9134/doc.html>
+- OpenAPI JSON：<http://localhost:9134/v3/api-docs>
 
 接口文档由 springdoc-openapi 3.2.0 提供，UI 使用 knife4j-next（knife4j 的 Boot 4 社区维护版，中文界面）。
 

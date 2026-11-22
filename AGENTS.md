@@ -59,4 +59,4 @@
 ## 参考文档
 
 - `docs/ARCHITECTURE.md`：架构与可靠性边界（唯一文档，更新行为时同步）
-- API 文档：应用启动后 knife4j-next UI（`http://localhost:8080/doc.html`，中文界面；OpenAPI JSON `/v3/api-docs`）
+- API 文档：应用启动后 knife4j-next UI（`http://localhost:9134/doc.html`，中文界面；OpenAPI JSON `/v3/api-docs`）

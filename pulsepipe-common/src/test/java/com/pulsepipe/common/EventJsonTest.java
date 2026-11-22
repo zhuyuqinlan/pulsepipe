@@ -48,6 +48,23 @@ class EventJsonTest {
     }
 
     @Test
+    void jsonNullLiteralThrowsIllegalArgumentException() {
+        // JSON 字面量 null 反序列化结果为 null，必须显式抛出而非返回 null
+        assertThrows(IllegalArgumentException.class, () -> EventJson.deserialize("null"));
+        assertThrows(IllegalArgumentException.class, () -> EventJson.toMap("null"));
+    }
+
+    @Test
+    void invalidEventIdIsRejected() {
+        // eventId 必须是 UUID：非法 ID 必须在入站解析阶段被拒绝，
+        // 否则会在写库批次中触发毒丸重试并丢弃整批事件。
+        String json = """
+                {"eventId":"not-a-uuid","deviceId":"device-001","eventType":"telemetry","timestamp":1,"payload":{}}
+                """;
+        assertThrows(IllegalArgumentException.class, () -> EventJson.deserialize(json));
+    }
+
+    @Test
     void serializePayloadHandlesNull() {
         assertEquals("{}", EventJson.serializePayload(null));
     }

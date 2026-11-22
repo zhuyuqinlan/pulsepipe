@@ -4,12 +4,14 @@ import com.pulsepipe.common.json.EventJson;
 import com.pulsepipe.common.model.Event;
 import org.eclipse.paho.client.mqttv3.IMqttToken;
 import org.eclipse.paho.client.mqttv3.MqttAsyncClient;
+import org.eclipse.paho.client.mqttv3.MqttClientPersistence;
 import org.eclipse.paho.client.mqttv3.MqttConnectOptions;
 import org.eclipse.paho.client.mqttv3.MqttException;
 import org.eclipse.paho.client.mqttv3.MqttMessage;
+import org.eclipse.paho.client.mqttv3.MqttPersistenceException;
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence;
-import java.nio.charset.StandardCharsets;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
@@ -45,6 +47,8 @@ public final class DeviceSimulator {
     private final AtomicLong sendSuccess = new AtomicLong();
     private final AtomicLong sendFailure = new AtomicLong();
     private final Map<String, MqttAsyncClient> clients = new ConcurrentHashMap<>();
+    /** 与 clients 一一对应的 persistence，关闭客户端后需显式关闭。 */
+    private final Map<String, MqttClientPersistence> persistences = new ConcurrentHashMap<>();
 
     private int devices = 1000;
     private int rate = 10;
@@ -75,6 +79,10 @@ public final class DeviceSimulator {
         }
         if (devices < 1 || rate < 1 || durationSeconds < 1) {
             throw new IllegalArgumentException("--devices/--rate/--duration must be >= 1");
+        }
+        // MQTT QoS 合法范围为 0..2，提前校验避免在 MQTT 层才报错
+        if (qos < 0 || qos > 2) {
+            throw new IllegalArgumentException("--qos must be 0..2, got: " + qos);
         }
     }
 
@@ -126,7 +134,8 @@ public final class DeviceSimulator {
         long elapsedMs = System.currentTimeMillis() - sendStart;
 
         // --- Phase 3: disconnect and report ----------------------------------
-        for (MqttAsyncClient client : clients.values()) {
+        for (Map.Entry<String, MqttAsyncClient> entry : clients.entrySet()) {
+            MqttAsyncClient client = entry.getValue();
             try {
                 if (client.isConnected()) {
                     client.disconnect().waitForCompletion(2_000);
@@ -135,6 +144,7 @@ public final class DeviceSimulator {
             } catch (MqttException ignored) {
                 // best-effort disconnect during shutdown
             }
+            closePersistence(entry.getKey());
         }
 
         double throughput = elapsedMs > 0 ? sendSuccess.get() * 1000.0 / elapsedMs : 0;
@@ -150,9 +160,22 @@ public final class DeviceSimulator {
         System.out.println("====================================================");
     }
 
+    private void closePersistence(String deviceId) {
+        MqttClientPersistence persistence = persistences.remove(deviceId);
+        if (persistence == null) {
+            return;
+        }
+        try {
+            persistence.close();
+        } catch (MqttPersistenceException ignored) {
+            // MemoryPersistence.close() 幂等，关闭失败不影响退出
+        }
+    }
+
     private void connectDevice(String deviceId) throws Exception {
         String clientId = "sim-" + deviceId;
-        MqttAsyncClient client = new MqttAsyncClient(broker, clientId, new MemoryPersistence());
+        MqttClientPersistence persistence = new MemoryPersistence();
+        MqttAsyncClient client = new MqttAsyncClient(broker, clientId, persistence);
         MqttConnectOptions options = new MqttConnectOptions();
         options.setCleanSession(true);
         options.setConnectionTimeout(10);
@@ -165,6 +188,7 @@ public final class DeviceSimulator {
         IMqttToken token = client.connect(options);
         token.waitForCompletion(15_000);
         clients.put(deviceId, client);
+        persistences.put(deviceId, persistence);
     }
 
     private void publishTelemetry(String deviceId) {

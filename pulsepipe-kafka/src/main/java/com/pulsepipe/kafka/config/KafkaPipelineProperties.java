@@ -93,7 +93,7 @@ public class KafkaPipelineProperties {
         private String groupId = "pulsepipe-consumer";
         private int concurrency = 3;
         private int maxPollRecords = 1_000;
-        /** Retry attempts for a failing DB batch before the batch is dropped (poison-pill guard). */
+        /** 单批最大处理次数（含首次尝试），超过后整批被丢弃（毒丸保护）。 */
         private int handlerMaxRetries = 3;
         /** Backoff between handler retries in ms. */
         private long handlerRetryBackoffMs = 1_000;

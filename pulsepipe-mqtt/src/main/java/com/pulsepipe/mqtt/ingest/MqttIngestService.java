@@ -7,16 +7,18 @@ import com.pulsepipe.mqtt.config.MqttIngestProperties;
 import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken;
 import org.eclipse.paho.client.mqttv3.MqttAsyncClient;
 import org.eclipse.paho.client.mqttv3.MqttCallbackExtended;
+import org.eclipse.paho.client.mqttv3.MqttClientPersistence;
 import org.eclipse.paho.client.mqttv3.MqttConnectOptions;
-import java.nio.charset.StandardCharsets;
 import org.eclipse.paho.client.mqttv3.MqttException;
 import org.eclipse.paho.client.mqttv3.MqttMessage;
+import org.eclipse.paho.client.mqttv3.MqttPersistenceException;
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.InitializingBean;
 
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ExecutorService;
@@ -50,8 +52,10 @@ public class MqttIngestService implements InitializingBean, DisposableBean, Mqtt
     private final BlockingQueue<Event> queue;
     private final ReentrantLock connectLock = new ReentrantLock();
 
-    private MqttAsyncClient client;
-    private ExecutorService dispatcher;
+    private volatile MqttAsyncClient client;
+    /** 显式持有 persistence 以便在销毁时关闭：Paho 不保证替调用方关闭外部传入的 persistence。 */
+    private volatile MqttClientPersistence persistence;
+    private volatile ExecutorService dispatcher;
     private final AtomicBoolean running = new AtomicBoolean(false);
     private volatile boolean connected = false;
 
@@ -124,7 +128,16 @@ public class MqttIngestService implements InitializingBean, DisposableBean, Mqtt
                     // best effort close of a previous client instance
                 }
             }
-            client = new MqttAsyncClient(props.getBroker(), props.getClientId(), new MemoryPersistence());
+            if (persistence != null) {
+                try {
+                    persistence.close();
+                } catch (MqttPersistenceException ignored) {
+                    // MemoryPersistence.close() 幂等，重连前清理旧实例
+                }
+            }
+            MqttClientPersistence newPersistence = new MemoryPersistence();
+            client = new MqttAsyncClient(props.getBroker(), props.getClientId(), newPersistence);
+            persistence = newPersistence;
             client.setCallback(this);
 
             MqttConnectOptions options = new MqttConnectOptions();
@@ -229,6 +242,7 @@ public class MqttIngestService implements InitializingBean, DisposableBean, Mqtt
     @Override
     public void destroy() {
         running.set(false);
+        connected = false;
         if (dispatcher != null) {
             dispatcher.shutdownNow();
         }
@@ -245,6 +259,13 @@ public class MqttIngestService implements InitializingBean, DisposableBean, Mqtt
             }
         } catch (MqttException ignored) {
             // ignore close errors during shutdown
+        }
+        try {
+            if (persistence != null) {
+                persistence.close();
+            }
+        } catch (MqttPersistenceException ignored) {
+            // MemoryPersistence.close() 幂等；此处仅防御性处理
         }
     }
 

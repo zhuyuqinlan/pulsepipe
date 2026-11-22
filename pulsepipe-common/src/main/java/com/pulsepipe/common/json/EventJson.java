@@ -1,8 +1,8 @@
 package com.pulsepipe.common.json;
 
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.ObjectMapper;
 import com.pulsepipe.common.model.Event;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.util.Map;
 
@@ -12,7 +12,8 @@ import java.util.Map;
  */
 public final class EventJson {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    // Jackson 3 推荐通过 builder 构建不可变 mapper（直接 new ObjectMapper 仍可用但非推荐写法）
+    private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
     private EventJson() {
     }
@@ -21,25 +22,38 @@ public final class EventJson {
         try {
             return MAPPER.writeValueAsString(event);
         } catch (Exception e) {
-            throw new IllegalArgumentException("Failed to serialize event " + event.eventId(), e);
+            // event 可能为 null，不能直接解引用 eventId
+            throw new IllegalArgumentException("Failed to serialize event payload", e);
         }
     }
 
     public static Event deserialize(String json) {
+        Event event;
         try {
-            return MAPPER.readValue(json, Event.class);
+            event = MAPPER.readValue(json, Event.class);
         } catch (Exception e) {
             throw new IllegalArgumentException("Failed to deserialize event payload: " + e.getMessage(), e);
         }
+        // JSON 字面量 null 会返回 null，调用方无法处理，显式抛出
+        if (event == null) {
+            throw new IllegalArgumentException("Failed to deserialize event payload: JSON null");
+        }
+        return event;
     }
 
     public static Map<String, Object> toMap(String json) {
+        Map<String, Object> map;
         try {
-            return MAPPER.readValue(json, new TypeReference<>() {
+            map = MAPPER.readValue(json, new TypeReference<>() {
             });
         } catch (Exception e) {
             throw new IllegalArgumentException("Failed to parse JSON object: " + e.getMessage(), e);
         }
+        // JSON 字面量 null 会返回 null，显式抛出
+        if (map == null) {
+            throw new IllegalArgumentException("Failed to parse JSON object: JSON null");
+        }
+        return map;
     }
 
     /** Serialize only the payload map (used for the JSONB column). */

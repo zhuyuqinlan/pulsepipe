@@ -63,9 +63,14 @@ public class PulsePipeConfig {
     }
 
     @Bean
+    public KafkaConsumerContainerFactory kafkaConsumerContainerFactory(KafkaPipelineProperties props) {
+        return new KafkaConsumerContainerFactory(props);
+    }
+
+    @Bean
     public ConcurrentMessageListenerContainer<String, String> kafkaConsumerContainer(
-            KafkaPipelineProperties props, IngestBatchListener listener) {
-        return new KafkaConsumerContainerFactory(props).create(listener);
+            KafkaConsumerContainerFactory factory, IngestBatchListener listener) {
+        return factory.create(listener);
     }
 
     @Bean

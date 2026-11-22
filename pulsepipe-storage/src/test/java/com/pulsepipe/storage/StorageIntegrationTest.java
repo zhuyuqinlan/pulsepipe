@@ -1,6 +1,5 @@
 package com.pulsepipe.storage;
 
-import com.pulsepipe.common.json.EventJson;
 import com.pulsepipe.common.model.Event;
 import com.pulsepipe.storage.db.TimescaleEventRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -10,6 +9,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -40,11 +40,19 @@ class StorageIntegrationTest {
     // ----------------------- TimescaleDB (Testcontainers) -----------------------
 
     @Container
-    static final org.testcontainers.containers.PostgreSQLContainer<?> TIMESCALE =
-            new org.testcontainers.containers.PostgreSQLContainer<>(
-                    DockerImageName.parse("timescale/timescaledb:2.17.2-pg16").asCompatibleSubstituteFor("postgres"))
-                    .withInitScript("sql/init_test.sql")
-                    .waitingFor(Wait.forListeningPort());
+    static final PostgreSQLContainer TIMESCALE = createTimescaleContainer();
+
+    /**
+     * 通过静态工厂构造容器：先赋值再链式配置，避免 JDT 将
+     * {@code new PostgreSQLContainer(...)} 的临时实例误判为“未关闭的 Closeable”。
+     */
+    private static PostgreSQLContainer createTimescaleContainer() {
+        PostgreSQLContainer container = new PostgreSQLContainer(
+                DockerImageName.parse("timescale/timescaledb:2.17.2-pg16").asCompatibleSubstituteFor("postgres"));
+        container.withInitScript("sql/init_test.sql");
+        container.waitingFor(Wait.forListeningPort());
+        return container;
+    }
 
     private TimescaleEventRepository repository;
     private JdbcTemplate jdbc;
@@ -126,7 +134,7 @@ class StorageIntegrationTest {
         String secretKey = System.getenv().getOrDefault("RUSTFS_SECRET_KEY", "change-me");
         String bucket = System.getenv().getOrDefault("STORAGE_BUCKET", "pulsepipe");
 
-        S3Client s3 = S3Client.builder()
+        try (S3Client s3 = S3Client.builder()
                 .endpointOverride(URI.create(endpoint))
                 .region(Region.US_EAST_1)
                 .credentialsProvider(software.amazon.awssdk.auth.credentials.StaticCredentialsProvider.create(
@@ -135,27 +143,27 @@ class StorageIntegrationTest {
                 .serviceConfiguration(software.amazon.awssdk.services.s3.S3Configuration.builder()
                         .chunkedEncodingEnabled(false)
                         .build())
-                .build();
+                .build()) {
 
-        // The bucket must already exist (created by rustfs-bucket-init container).
-        boolean exists = s3.listBuckets().buckets().stream()
-                .anyMatch(b -> b.name().equals(bucket));
-        assertTrue(exists, "bucket '" + bucket + "' must be pre-created by rustfs-bucket-init");
+            // The bucket must already exist (created by rustfs-bucket-init container).
+            boolean exists = s3.listBuckets().buckets().stream()
+                    .anyMatch(b -> b.name().equals(bucket));
+            assertTrue(exists, "bucket '" + bucket + "' must be pre-created by rustfs-bucket-init");
 
-        String key = "integration-test/" + UUID.randomUUID() + ".txt";
-        byte[] payload = ("pulsepipe-roundtrip-" + UUID.randomUUID()).getBytes(StandardCharsets.UTF_8);
+            String key = "integration-test/" + UUID.randomUUID() + ".txt";
+            byte[] payload = ("pulsepipe-roundtrip-" + UUID.randomUUID()).getBytes(StandardCharsets.UTF_8);
 
-        s3.putObject(software.amazon.awssdk.services.s3.model.PutObjectRequest.builder()
-                        .bucket(bucket).key(key).contentType("application/octet-stream").build(),
-                software.amazon.awssdk.core.sync.RequestBody.fromBytes(payload));
+            s3.putObject(software.amazon.awssdk.services.s3.model.PutObjectRequest.builder()
+                            .bucket(bucket).key(key).contentType("application/octet-stream").build(),
+                    software.amazon.awssdk.core.sync.RequestBody.fromBytes(payload));
 
-        byte[] downloaded = s3.getObjectAsBytes(software.amazon.awssdk.services.s3.model.GetObjectRequest.builder()
-                .bucket(bucket).key(key).build()).asByteArray();
+            byte[] downloaded = s3.getObjectAsBytes(software.amazon.awssdk.services.s3.model.GetObjectRequest.builder()
+                    .bucket(bucket).key(key).build()).asByteArray();
 
-        assertArrayEquals(payload, downloaded);
+            assertArrayEquals(payload, downloaded);
 
-        s3.deleteObject(software.amazon.awssdk.services.s3.model.DeleteObjectRequest.builder()
-                .bucket(bucket).key(key).build());
-        s3.close();
+            s3.deleteObject(software.amazon.awssdk.services.s3.model.DeleteObjectRequest.builder()
+                    .bucket(bucket).key(key).build());
+        }
     }
 }

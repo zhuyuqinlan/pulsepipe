@@ -54,8 +54,8 @@ Java 侧通过 AWS SDK v2 上传/下载归档文件, 后端不自动建桶。
 2. **Hypertable 唯一索引**：TimescaleDB 要求唯一约束包含所有分区维度，
    因此幂等键是 `(event_id, event_timestamp)` 而不是单纯的 `event_id`。
    `event_timestamp` 来自事件本身，同一条事件重放时两个字段都不变。
-3. **Offset 提交时机**：批量写库成功 → `acknowledge()` → 提交。失败重试 3 次，
-   仍失败则丢弃该批（ERROR 日志 + 计数），避免毒丸批次永久阻塞分区。
+3. **Offset 提交时机**：批量写库成功 → `acknowledge()` → 提交。单批最多尝试 3 次
+   （含首次），仍失败则丢弃该批（ERROR 日志 + 计数），避免毒丸批次永久阻塞分区。
 4. **Kafka Key**：使用 `eventId`，保证同一事件落在同一分区，顺序消费无乱序问题。
 5. **RustFS 建桶职责分离**：基础设施层（compose init 容器）负责建桶且幂等；
    Java 后端只检查桶是否存在，不自动创建。

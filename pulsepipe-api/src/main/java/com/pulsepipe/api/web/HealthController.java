@@ -44,8 +44,10 @@ public class HealthController {
     public PipelineHealth health() {
         boolean dbOk = repository.dbHealthy();
         PipelineHealth health = new PipelineHealth();
-        health.setStatus(dbOk && mqtt.stats().connected() ? "UP" : "DEGRADED");
-        health.setMqtt(mqtt.stats());
+        // 同一次响应内只取一份快照，避免 status 与 setMqtt 使用不一致的两次统计
+        MqttIngestService.MqttStats mqttStats = mqtt.stats();
+        health.setStatus(dbOk && mqttStats.connected() ? "UP" : "DEGRADED");
+        health.setMqtt(mqttStats);
         health.setKafkaProducer(publisher.stats());
         health.setKafkaConsumer(consumerListener.stats());
         health.setDatabase(dbOk ? "UP" : "DOWN");
