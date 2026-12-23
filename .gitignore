@@ -53,3 +53,6 @@ desktop.ini
 
 # ---------- Testcontainers / docker runtime artifacts ----------
 .testcontainers.properties
+
+# ---------- Frontend (web) ----------
+node_modules/

@@ -29,10 +29,17 @@ RustFS (S3 兼容) ◄── AWS SDK v2 上传/下载归档文件
 重复消息由 TimescaleDB 唯一索引 `(event_id, event_timestamp)` 幂等去重，
 **不是端到端 Exactly Once**。详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
+## 文档
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：架构与可靠性边界
+- [docs/CONFIGURATION.md](docs/CONFIGURATION.md)：配置参考（环境变量、端口、默认值）
+- [docs/API_EXAMPLES.md](docs/API_EXAMPLES.md)：HTTP API 使用示例与运维排查
+
 ## 环境要求
 
-- Java 25（Maven 构建）
-- Maven 3.9+
+- Java 25 + Node.js 24 + pnpm 10（已配置在 `mise.toml` 中，执行 `mise install` 一键安装工具链）
+- Maven 3.9+（已配置仓库级 `.mvn/settings.xml` 阿里云镜像与 `.mvn/maven.config` 自动加载）
+- npm/pnpm 镜像通过 `mise.toml` 的 `NPM_CONFIG_REGISTRY` 环境变量指定（npmmirror 国内镜像）
 - Docker + Docker Compose（或 Podman + Podman Compose）
 
 ## Makefile 命令速查
@@ -48,6 +55,7 @@ RustFS (S3 兼容) ◄── AWS SDK v2 上传/下载归档文件
 | `make simulate N=100 D=10 I=30` | 运行设备模拟器（台数/速率/时长） |
 | `make kafka-check` | 查看 Kafka topic 列表与 `pulsepipe.events` 最新 offset（需主应用已启动创建 topic） |
 | `make query-events LIMIT=10` | 查询 TimescaleDB 最近事件 |
+| `make web-install` / `make web-dev` / `make web-build` | 安装 / 启动 / 构建数据大屏前端（`web/` 目录） |
 | `make clean` | 清理构建产物 |
 
 ## 快速开始
@@ -144,8 +152,9 @@ PULSEPIPE_INTEGRATION=true RUSTFS_ENDPOINT=http://localhost:9000 \
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | GET | `/api/health` | 各链路阶段状态与计数（MQTT/Kafka/DB/RustFS） |
+| GET | `/api/dashboard/overview?windowMinutes=30` | 数据大屏聚合概览（健康状态、窗口统计、吞吐时序、设备排行、最新事件） |
 | GET | `/api/events/{eventId}` | 按 eventId 查询 |
-| GET | `/api/events?deviceId=&startTime=&endTime=&limit=` | 按设备 + 时间窗查询 |
+| GET | `/api/events?deviceId=&startTime=&endTime=&limit=` | 按设备 + 时间窗查询（`deviceId` 可省略，返回全局最新事件） |
 | POST | `/api/events` | 管理侧注入事件（走 Kafka 管道，202 受理） |
 
 HTTP 仅用于管理与查询，不作为事件接入协议。
@@ -158,6 +167,22 @@ HTTP 仅用于管理与查询，不作为事件接入协议。
 - OpenAPI JSON：<http://localhost:9134/v3/api-docs>
 
 接口文档由 springdoc-openapi 3.2.0 提供，UI 使用 knife4j-next（knife4j 的 Boot 4 社区维护版，中文界面）。
+
+## 数据可视化大屏（web）
+
+仓库内置 Vue 3 + TypeScript + ECharts 深色实时数据大屏（前端工程在 `web/` 目录），包含吞吐趋势、管道链路拓扑健康、设备排行、温压态势、实时事件流与手动事件注入：
+
+```bash
+# 终端 1：启动基础设施 + 后端（默认 9134，已开启 CORS）
+make infra
+make run
+
+# 终端 2：启动数据大屏（默认 5173，自动代理 /api 到 9134）
+make web-install         # 首次安装前端依赖（mise install 已备好 Node 24 + pnpm）
+make web-dev             # 或直接在 web/ 下执行 pnpm dev
+```
+
+浏览器访问 <http://localhost:5173>。如需指定后端地址，可在 `web/.env.local` 中设置 `VITE_API_BASE=http://localhost:9134`。
 
 ## 测试
 
@@ -178,6 +203,7 @@ pulsepipe/
 ├── pulsepipe-storage/    # TimescaleDB 批量幂等写入、RustFS S3 访问
 ├── pulsepipe-api/        # Spring Boot 主应用 + HTTP API
 ├── pulsepipe-simulator/  # MQTT 设备模拟器
+├── web/                  # Vue 3 + ECharts 实时数据可视化大屏（前端工程）
 ├── deploy/               # docker-compose.dev.yml + TimescaleDB 初始化 SQL
 ├── Makefile              # 构建、启停、模拟、验证快捷命令
 └── docs/                 # 架构与可靠性边界说明

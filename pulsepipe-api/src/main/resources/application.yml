@@ -41,6 +41,9 @@ knife4j:
     language: zh-cn
 
 pulsepipe:
+  cors:
+    # 开发环境允许 Vite 数据大屏跨域；生产同源部署或反向代理下无影响
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:*}
   mqtt:
     enabled: ${MQTT_INGEST_ENABLED:true}
     broker: tcp://${MQTT_HOST:localhost}:${MQTT_PORT:1883}

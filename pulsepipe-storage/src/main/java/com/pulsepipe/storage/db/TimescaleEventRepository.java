@@ -77,12 +77,15 @@ public class TimescaleEventRepository implements EventBatchHandler {
                 eventId);
     }
 
-    /** Time-window query for a device. Timestamps are epoch millis. */
+    /** Time-window query. deviceId 为空时查询全部设备；Timestamps are epoch millis. */
     public List<Event> findByDeviceAndTimeRange(String deviceId, Long startTime, Long endTime, int limit) {
         StringBuilder sql = new StringBuilder(
-                "SELECT event_id, device_id, event_type, event_timestamp, payload FROM pulsepipe_events WHERE device_id = ?");
+                "SELECT event_id, device_id, event_type, event_timestamp, payload FROM pulsepipe_events WHERE 1 = 1");
         List<Object> args = new ArrayList<>();
-        args.add(deviceId);
+        if (deviceId != null && !deviceId.isBlank()) {
+            sql.append(" AND device_id = ?");
+            args.add(deviceId);
+        }
         if (startTime != null) {
             sql.append(" AND event_timestamp >= ?");
             args.add(new Timestamp(startTime));
@@ -94,6 +97,78 @@ public class TimescaleEventRepository implements EventBatchHandler {
         sql.append(" ORDER BY event_timestamp DESC LIMIT ?");
         args.add(Math.min(Math.max(limit, 1), 10_000));
         return jdbc.query(sql.toString(), (rs, i) -> mapRow(rs), args.toArray());
+    }
+
+    // 数值提取前先用正则校验，避免非数值 payload 导致 ::double precision 转换异常拖垮整个聚合查询
+    private static final String AVG_TEMP_SQL =
+            "AVG(CASE WHEN payload->>'temperature' ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (payload->>'temperature')::double precision END)";
+    private static final String AVG_PRESSURE_SQL =
+            "AVG(CASE WHEN payload->>'pressure' ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (payload->>'pressure')::double precision END)";
+
+    /** 窗口聚合概览：事件总量、活跃设备数、平均温度与平均压力。 */
+    public WindowStats findWindowStats(long startTimeMillis) {
+        return jdbc.queryForObject(
+                "SELECT count(*) AS total, count(DISTINCT device_id) AS devices, "
+                        + AVG_TEMP_SQL + " AS avg_temp, " + AVG_PRESSURE_SQL + " AS avg_pressure "
+                        + "FROM pulsepipe_events WHERE event_timestamp >= ?",
+                (rs, i) -> new WindowStats(
+                        rs.getLong("total"),
+                        rs.getLong("devices"),
+                        getNullableDouble(rs, "avg_temp"),
+                        getNullableDouble(rs, "avg_pressure")),
+                new Timestamp(startTimeMillis));
+    }
+
+    /** 按固定秒数分桶统计窗口内吞吐与活跃设备数，返回原始非空桶（由上层补齐空桶）。 */
+    public List<BucketCount> findThroughputBuckets(long startTimeMillis, long bucketSeconds) {
+        return jdbc.query(
+                "SELECT floor(extract(epoch from event_timestamp) / ?) * ? AS bucket_sec, "
+                        + "count(*) AS cnt, count(DISTINCT device_id) AS devices "
+                        + "FROM pulsepipe_events WHERE event_timestamp >= ? GROUP BY 1 ORDER BY 1",
+                (rs, i) -> new BucketCount(
+                        rs.getLong("bucket_sec") * 1_000L,
+                        rs.getLong("cnt"),
+                        rs.getLong("devices")),
+                bucketSeconds, bucketSeconds, new Timestamp(startTimeMillis));
+    }
+
+    /** 窗口内活跃设备排行（按事件量降序）。 */
+    public List<DeviceRank> findTopDevices(long startTimeMillis, int limit) {
+        return jdbc.query(
+                "SELECT device_id, count(*) AS cnt, max(event_timestamp) AS last_seen, " + AVG_TEMP_SQL + " AS avg_temp "
+                        + "FROM pulsepipe_events WHERE event_timestamp >= ? GROUP BY device_id ORDER BY cnt DESC, device_id LIMIT ?",
+                (rs, i) -> new DeviceRank(
+                        rs.getString("device_id"),
+                        rs.getLong("cnt"),
+                        rs.getTimestamp("last_seen").getTime(),
+                        getNullableDouble(rs, "avg_temp")),
+                new Timestamp(startTimeMillis), Math.min(Math.max(limit, 1), 100));
+    }
+
+    /** 窗口内事件类型分布。 */
+    public List<EventTypeCount> findEventTypeCounts(long startTimeMillis) {
+        return jdbc.query(
+                "SELECT event_type, count(*) AS cnt FROM pulsepipe_events WHERE event_timestamp >= ? "
+                        + "GROUP BY event_type ORDER BY cnt DESC, event_type",
+                (rs, i) -> new EventTypeCount(rs.getString("event_type"), rs.getLong("cnt")),
+                new Timestamp(startTimeMillis));
+    }
+
+    private static Double getNullableDouble(ResultSet rs, String column) throws SQLException {
+        double value = rs.getDouble(column);
+        return rs.wasNull() ? null : value;
+    }
+
+    public record WindowStats(long totalEvents, long activeDevices, Double avgTemperature, Double avgPressure) {
+    }
+
+    public record BucketCount(long bucket, long count, long deviceCount) {
+    }
+
+    public record DeviceRank(String deviceId, long count, long lastSeen, Double avgTemperature) {
+    }
+
+    public record EventTypeCount(String eventType, long count) {
     }
 
     public long countAll() {

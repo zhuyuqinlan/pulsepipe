@@ -1,2 +1,8 @@
 [tools]
 java = "25"
+node = "24"
+pnpm = "10"
+
+[env]
+# 前端安装依赖默认走 npmmirror，外部已显式设置 NPM_CONFIG_REGISTRY 时尊重外部配置
+NPM_CONFIG_REGISTRY = { value = "https://registry.npmmirror.com", tools = true }

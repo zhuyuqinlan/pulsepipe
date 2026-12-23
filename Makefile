@@ -1,7 +1,8 @@
 # PulsePipe 常用命令快捷入口
 
 JAVA ?= java
-MVN := mvn
+# 显式指定仓库级 Maven 镜像配置（.mvn/settings.xml），与 .mvn/maven.config 双保险
+MVN := mvn -s $(CURDIR)/.mvn/settings.xml
 ENV_FILE := .env
 COMPOSE := docker compose --env-file $(ENV_FILE) -f deploy/docker-compose.dev.yml
 SIMULATOR_JAR := pulsepipe-simulator/target/pulsepipe-simulator-0.1.0-SNAPSHOT.jar
@@ -11,7 +12,7 @@ define run_with_env
 set -a; [ -f ./$(ENV_FILE) ] && . ./$(ENV_FILE); set +a; $(1)
 endef
 
-.PHONY: help build compile test clean run infra infra-down infra-remove simulate kafka-check query-events
+.PHONY: help build compile test clean run infra infra-down infra-remove simulate kafka-check query-events web-install web-dev web-build
 
 help:
 	@echo "常用目标:"
@@ -26,6 +27,9 @@ help:
 	@echo "  make kafka-check    - 查看 Kafka topic 与最新 offset"
 	@echo "  make query-events LIMIT=10 - 查询 TimescaleDB 最近事件"
 	@echo "  make clean          - 清理构建产物"
+	@echo "  make web-install    - 安装数据大屏前端依赖（pnpm）"
+	@echo "  make web-dev        - 启动数据大屏开发服务器（http://localhost:5173）"
+	@echo "  make web-build      - 构建数据大屏生产产物"
 
 build:
 	$(MVN) package -DskipTests
@@ -72,6 +76,16 @@ simulate: build
 		--username "$${MQTT_USERNAME:-pulsepipe}" \
 		--password "$${MQTT_PASSWORD:-change-me-strong-password}" \
 		--devices $(or $(N),100) --rate $(or $(D),10) --duration $(or $(I),30))
+
+# 数据大屏前端（web/）
+web-install:
+	cd web && pnpm install
+
+web-dev:
+	cd web && pnpm dev
+
+web-build:
+	cd web && pnpm run build
 
 # 防止 Git Bash (MSYS) 改写容器内路径
 export MSYS_NO_PATHCONV := 1

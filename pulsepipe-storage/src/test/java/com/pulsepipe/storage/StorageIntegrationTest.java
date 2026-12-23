@@ -64,6 +64,7 @@ class StorageIntegrationTest {
                         TIMESCALE.getJdbcUrl(), TIMESCALE.getUsername(), TIMESCALE.getPassword());
         dataSource.setDriverClassName(TIMESCALE.getDriverClassName());
         jdbc = new JdbcTemplate(dataSource);
+        jdbc.execute("TRUNCATE TABLE pulsepipe_events");
         repository = new TimescaleEventRepository(jdbc);
     }
 
@@ -122,6 +123,35 @@ class StorageIntegrationTest {
         List<Event> window = repository.findByDeviceAndTimeRange("device-query", base, base + 20_000, 100);
         assertEquals(2, window.size());
         assertTrue(window.stream().allMatch(e -> e.timestamp() >= base && e.timestamp() <= base + 20_000));
+    }
+
+    @Test
+    void dashboardAggregationsIgnoreNonNumericPayloadsAndRankDevices() {
+        long base = System.currentTimeMillis() - 120_000;
+        repository.handleBatch(List.of(
+                new Event(UUID.randomUUID().toString(), "dev-a", "telemetry", base,
+                        Map.of("temperature", 20.0, "pressure", 100.0)),
+                new Event(UUID.randomUUID().toString(), "dev-a", "telemetry", base + 1_000,
+                        Map.of("temperature", 30.0, "pressure", 102.0)),
+                new Event(UUID.randomUUID().toString(), "dev-b", "alarm", base + 2_000,
+                        Map.of("temperature", "N/A", "pressure", 98.0))));
+
+        TimescaleEventRepository.WindowStats stats = repository.findWindowStats(base - 1_000);
+        assertEquals(3, stats.totalEvents());
+        assertEquals(2, stats.activeDevices());
+        assertEquals(25.0, stats.avgTemperature(), 0.001);
+        assertEquals(100.0, stats.avgPressure(), 0.001);
+
+        List<TimescaleEventRepository.DeviceRank> top = repository.findTopDevices(base - 1_000, 10);
+        assertEquals(2, top.size());
+        assertEquals("dev-a", top.getFirst().deviceId());
+
+        List<TimescaleEventRepository.BucketCount> buckets = repository.findThroughputBuckets(base - 1_000, 60);
+        assertEquals(3, buckets.stream().mapToLong(TimescaleEventRepository.BucketCount::count).sum());
+
+        List<TimescaleEventRepository.EventTypeCount> types = repository.findEventTypeCounts(base - 1_000);
+        assertEquals(2, types.size());
+        assertEquals(3, repository.findByDeviceAndTimeRange(null, null, null, 10).size()); // 无设备过滤返回全部 3 条
     }
 
     // ----------------------------- RustFS (live) -----------------------------

@@ -32,6 +32,11 @@ TimescaleDB (Hypertable: pulsepipe_events, 按 event_timestamp 分区)
 
 RustFS (S3 兼容): 由 rustfs-bucket-init 容器幂等建桶,
 Java 侧通过 AWS SDK v2 上传/下载归档文件, 后端不自动建桶。
+
+只读查询/展示旁路 (不参与写入链路):
+Web 大屏 (web/, Vue3 + ECharts, :5173) ──HTTP /api/**──► pulsepipe-api (:9134)
+  ├─ GET /api/dashboard/overview  → 聚合查询 pulsepipe_events + 各阶段内存计数快照
+  └─ GET/POST /api/events         → 事件查询 / 管理侧注入 (注入仍走 Kafka 管道)
 ```
 
 ## 可靠性边界（明确不承诺端到端 Exactly Once）

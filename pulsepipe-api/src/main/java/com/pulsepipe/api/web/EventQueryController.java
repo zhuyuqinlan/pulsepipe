@@ -72,16 +72,13 @@ public class EventQueryController {
         return ResponseEntity.ok(events);
     }
 
-    @Operation(summary = "按设备与时间范围查询", description = "必填 deviceId；startTime/endTime 为毫秒时间戳（可选）；limit 1-10000，默认 100")
+    @Operation(summary = "按设备与时间范围查询", description = "deviceId 可选（不传则查询全部设备最新事件）；startTime/endTime 为毫秒时间戳（可选）；limit 1-10000，默认 100")
     @GetMapping
     public ResponseEntity<List<Event>> query(
-            @Parameter(description = "设备 ID，必填") @RequestParam String deviceId,
+            @Parameter(description = "设备 ID（可选，缺省查询全部设备）") @RequestParam(required = false) String deviceId,
             @Parameter(description = "起始时间（毫秒时间戳，可选）") @RequestParam(required = false) Long startTime,
             @Parameter(description = "结束时间（毫秒时间戳，可选）") @RequestParam(required = false) Long endTime,
             @Parameter(description = "返回条数上限，1-10000") @RequestParam(defaultValue = "100") int limit) {
-        if (deviceId.isBlank()) {
-            return ResponseEntity.badRequest().build();
-        }
         if (limit < 1 || limit > 10_000) {
             return ResponseEntity.badRequest().build();
         }

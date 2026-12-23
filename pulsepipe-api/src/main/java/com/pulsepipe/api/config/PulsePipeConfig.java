@@ -1,5 +1,8 @@
 package com.pulsepipe.api.config;
 
+import com.pulsepipe.api.dashboard.DashboardService;
+import com.pulsepipe.api.health.PipelineHealth;
+import com.pulsepipe.api.web.HealthController;
 import com.pulsepipe.common.pipeline.EventPublisher;
 import com.pulsepipe.kafka.config.KafkaPipelineProperties;
 import com.pulsepipe.kafka.consumer.IngestBatchListener;
@@ -90,5 +93,27 @@ public class PulsePipeConfig {
     @Bean(destroyMethod = "close")
     public RustfsService rustfsService(RustfsProperties props) {
         return new RustfsService(props);
+    }
+
+    @Bean
+    public DashboardService dashboardService(TimescaleEventRepository repository, HealthController healthController) {
+        java.util.function.Supplier<PipelineHealth> healthSupplier = healthController::health;
+        return new DashboardService(repository, healthSupplier);
+    }
+
+    /** 允许前端开发服务器（Vite 5173）及同源部署直接访问 REST API。 */
+    @Bean
+    public org.springframework.web.servlet.config.annotation.WebMvcConfigurer corsConfigurer(
+            @org.springframework.beans.factory.annotation.Value("${pulsepipe.cors.allowed-origins:*}") String allowedOrigins) {
+        return new org.springframework.web.servlet.config.annotation.WebMvcConfigurer() {
+            @Override
+            public void addCorsMappings(org.springframework.web.servlet.config.annotation.CorsRegistry registry) {
+                registry.addMapping("/api/**")
+                        .allowedOriginPatterns(allowedOrigins.split(","))
+                        .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
+                        .allowedHeaders("*")
+                        .maxAge(3600);
+            }
+        };
     }
 }

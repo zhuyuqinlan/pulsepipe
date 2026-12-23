@@ -16,10 +16,13 @@
 | `make simulate N=100 D=10 I=30` | 运行设备模拟器（N=设备台数，D=每台每秒事件数，I=运行时长秒；默认 100/10/30，需先 `make infra`） |
 | `make kafka-check` | 查看 Kafka topic 列表与 `pulsepipe.events` 最新 offset（需主应用已启动创建 topic） |
 | `make query-events LIMIT=10` | 查询 TimescaleDB 最近事件 |
+| `make web-install` / `make web-dev` / `make web-build` | 安装 / 启动 / 构建数据大屏前端（`web/` 目录，端口 5173） |
 | `make clean` | 清理构建产物 |
 
 ## 命令
 
+- 工具链：`mise.toml` 声明 Java 25 / Node 24 / pnpm 10，新机器先执行 `mise install` 和 `mise activate`（或直接 `mise exec -- <cmd>`）
+- 镜像：Maven 使用 `.mvn/settings.xml`（阿里云 central 镜像，`.mvn/maven.config` 与 `Makefile` 的 `MVN` 均已显式指定）；npm/pnpm 镜像由 `mise.toml` 的 `NPM_CONFIG_REGISTRY` 环境变量统一指定（npmmirror）
 - 构建/测试：`mvn package`、`mvn test`（Java 25 + Maven 3.9+）
 - 单模块测试：`mvn test -pl pulsepipe-storage -am`；单测类：`-Dtest='StorageIntegrationTest#rustfsRoundTripUploadDownload'`
 - 基础设施（EMQX/Kafka/TimescaleDB/RustFS）：`make infra`（compose 文件在 `deploy/docker-compose.dev.yml`，首次运行自动从 `.env.example` 生成 `.env`）
@@ -38,8 +41,9 @@
 
 - `pulsepipe-common`：统一事件模型、JSON 编解码、管道端口接口（其他模块依赖它）
 - `pulsepipe-mqtt` / `pulsepipe-kafka` / `pulsepipe-storage`：接入层库，无 Spring 依赖驱动
-- `pulsepipe-api`：Spring Boot 主应用 + HTTP API（`/api/health`、`/api/events`），HTTP 仅管理/查询用，不是事件接入协议
+- `pulsepipe-api`：Spring Boot 主应用 + HTTP API（`/api/health`、`/api/events`、`/api/dashboard/overview`），HTTP 仅管理/查询用，不是事件接入协议
 - `pulsepipe-simulator`：设备模拟器（`make simulate N=100 D=10 I=30`）
+- `web`：Vue 3 + ECharts 数据可视化大屏（`make web-dev`，访问 `http://localhost:5173`，Vite 代理 `/api` 到 9134）
 
 ## 关键约束（改动前必读）
 
@@ -58,5 +62,6 @@
 
 ## 参考文档
 
-- `docs/ARCHITECTURE.md`：架构与可靠性边界（唯一文档，更新行为时同步）
+- `docs/ARCHITECTURE.md`：架构与可靠性边界（修改数据链路/可靠性行为时同步）
+- `docs/CONFIGURATION.md` / `docs/API_EXAMPLES.md`：配置参考与 HTTP API 示例（修改配置项或接口时同步）
 - API 文档：应用启动后 knife4j-next UI（`http://localhost:9134/doc.html`，中文界面；OpenAPI JSON `/v3/api-docs`）
